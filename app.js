@@ -4,13 +4,15 @@ import { getAuth, onAuthStateChanged, signInAnonymously, signOut, updateProfile,
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, increment,
   collection, query, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, iceServers } from "./firebase-config.js";
+import * as Chess from "./chess-engine.js";
+import { pieceSvg } from "./chess-pieces.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = (id) => document.getElementById(id);
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-let picked = null, cur = null;
+let picked = null, cur = null, csel = null, promoMoves = null, gameChoice = "ttt", resignArmed = false;
 let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false;
 
 function show(id) { for (const s of ["auth", "lobby", "game"]) $(s).hidden = s !== id; }
@@ -82,7 +84,8 @@ $("create").onclick = async () => {
       const code = newCode(), ref = doc(db, "rooms", code);
       if ((await getDoc(ref)).exists()) continue;
       await setDoc(ref, { board: "---------", turn: "X", x: user.uid, xName: nameOf(), o: null, oName: "",
-        status: "waiting", winner: "", line: [], paid: false, created: Date.now() });
+        status: "waiting", winner: "", line: [], paid: false, created: Date.now(),
+        game: gameChoice, ...(gameChoice === "chess" ? { fen: Chess.START, last: [], reason: "" } : {}) });
       return enter(code);
     }
     $("lobbyMsg").textContent = "Could not create a room. Try again.";
@@ -117,7 +120,8 @@ function enter(code) {
 }
 function cleanupRoom() {
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null;
+  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null;
+  document.body.classList.remove("chess");
 }
 function exitToLobby() { cleanupRoom(); leaving = false; show("lobby"); loadLeaderboard(); }
 
@@ -146,10 +150,23 @@ $("share").onclick = async () => {
 
 function render(r) {
   const me = r.x === user.uid ? "X" : "O";
-  voice.me = me;
-  $("youBadge").textContent = "You (" + me + ")";
+  const chess = r.game === "chess";
+  voice.me = me; cur = r;
+  document.body.classList.toggle("chess", chess);
+  $("board").hidden = chess; $("chessWrap").hidden = !chess;
+  $("resign").hidden = !(chess && r.status === "playing");
+  $("youBadge").textContent = "You (" + (chess ? (me === "X" ? "White" : "Black") : me) + ")";
   $("friendBadge").textContent = (me === "X" ? r.oName : r.xName) || "Waiting...";
-  cur = r;
+  $("status").textContent = chess ? renderChess(r, me) : renderTtt(r, me);
+  $("share").hidden = r.status !== "waiting";
+  $("again").hidden = !(r.status === "won" || r.status === "draw");
+  if ((r.status === "won" || r.status === "draw") && !r.paid && me === "X") payout(r);
+  // friend left while voice was on: restart so the next friend can connect
+  if (me === "X" && voice.on && voice.lastStatus === "playing" && r.status === "waiting") restartVoice();
+  voice.lastStatus = r.status;
+}
+
+function renderTtt(r, me) {
   const myCount = r.board.split(me).length - 1;           // my pieces on the board
   const placing = myCount < 3;                             // still putting my 3 pieces down
   if (r.status !== "playing" || r.turn !== me) picked = null;
@@ -167,21 +184,124 @@ function render(r) {
     b.append(c);
   }
   if (r.line.length) bolt(b, r.line);
-  let s;
-  if (r.status === "waiting") s = "Share code " + roomCode + " with your friend";
-  else if (r.status === "won") s = r.winner === me ? "You win! +10 coins" : "You lost. Rematch?";
-  else if (r.status === "draw") s = "Draw. +3 coins";
-  else if (r.turn !== me) s = (r.turn === "X" ? r.xName : r.oName) + "'s turn";
-  else if (placing) s = "Your turn: place a piece (" + (3 - myCount) + " left)";
-  else s = picked === null ? "Your turn: tap one of your pieces" : "Now tap an empty box";
-  $("status").textContent = s;
-  $("share").hidden = r.status !== "waiting";
-  $("again").hidden = !(r.status === "won" || r.status === "draw");
-  if ((r.status === "won" || r.status === "draw") && !r.paid && me === "X") payout(r);
-  // friend left while voice was on: restart so the next friend can connect
-  if (me === "X" && voice.on && voice.lastStatus === "playing" && r.status === "waiting") restartVoice();
-  voice.lastStatus = r.status;
+  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
+  if (r.status === "won") return r.winner === me ? "You win! +10 coins" : "You lost. Rematch?";
+  if (r.status === "draw") return "Draw. +3 coins";
+  if (r.turn !== me) return (r.turn === "X" ? r.xName : r.oName) + "'s turn";
+  if (placing) return "Your turn: place a piece (" + (3 - myCount) + " left)";
+  return picked === null ? "Your turn: tap one of your pieces" : "Now tap an empty box";
 }
+
+// ---------- Chess (Greek mythology set) ----------
+const ROLE = { k: "king, Zeus", q: "queen, Athena", r: "rook, temple", b: "bishop, Apollo", n: "knight, Pegasus", p: "pawn, hoplite" };
+const sqName = (sq) => "abcdefgh"[sq & 7] + (8 - (sq >> 3));
+const pieceName = (p) => (p === p.toUpperCase() ? "white " : "black ") + ROLE[p.toLowerCase()];
+
+function renderChess(r, me) {
+  const st = Chess.parseFen(r.fen), color = me === "X" ? "w" : "b", flip = color === "b";
+  const myTurn = r.status === "playing" && st.turn === color;
+  if (!myTurn) { csel = null; promoMoves = null; }
+  const legal = myTurn ? Chess.legalMoves(st) : [];
+  const targets = new Map();
+  if (csel !== null) legal.filter((m) => m.from === csel).forEach((m) => targets.set(m.to, m));
+  const inChk = r.status === "playing" && Chess.inCheck(st, st.turn);
+  const checkSq = inChk ? st.board.indexOf(st.turn === "w" ? "K" : "k") : -1;
+  const last = r.last || [];
+  const bd = $("cboard"); bd.innerHTML = "";
+  for (let d = 0; d < 64; d++) {
+    const sq = flip ? 63 - d : d, rr = sq >> 3, ff = sq & 7, p = st.board[sq], dark = (rr + ff) % 2 === 1;
+    const c = document.createElement("button"); c.type = "button"; c.className = "csq";
+    const h = ((sq * 37 + rr * 11) % 7) - 3;          // tiny colour change per tile = hand-painted look
+    c.style.backgroundColor = dark ? "hsl(" + (18 + h) + " " + (50 + h) + "% " + (36 + h) + "%)" : "hsl(" + (40 + h) + " " + (44 + h) + "% " + (80 + h) + "%)";
+    c.style.borderRadius = (2 + (sq % 3)) + "px " + (2 + (sq % 2)) + "px " + (3 + (sq % 4 ? 1 : 0)) + "px 2px";
+    if (p) c.innerHTML = pieceSvg(p);
+    if (sq === csel) c.classList.add("csel");
+    if (last.includes(sq)) c.classList.add("clast");
+    if (sq === checkSq) c.classList.add("cchk");
+    if (targets.has(sq)) c.classList.add(p || targets.get(sq).ep ? "ccap" : "cmov");
+    c.setAttribute("aria-label", sqName(sq) + (p ? ", " + pieceName(p) : ", empty"));
+    c.onclick = () => chessTap(sq);
+    bd.append(c);
+  }
+  const files = "abcdefgh".split(""), ranks = "87654321".split("");
+  $("cfiles").innerHTML = (flip ? files.slice().reverse() : files).map((x) => "<span>" + x + "</span>").join("");
+  $("cranks").innerHTML = (flip ? ranks.slice().reverse() : ranks).map((x) => "<span>" + x + "</span>").join("");
+
+  const pr = $("promo");
+  if (promoMoves) {
+    pr.hidden = false; pr.innerHTML = "";
+    for (const q of ["q", "r", "b", "n"]) {
+      const bt = document.createElement("button"); bt.type = "button";
+      bt.innerHTML = pieceSvg(color === "w" ? q.toUpperCase() : q);
+      bt.setAttribute("aria-label", "Promote to " + ROLE[q]);
+      bt.onclick = () => commitChess(promoMoves.find((m) => m.promo === q), me);
+      pr.append(bt);
+    }
+  } else pr.hidden = true;
+
+  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
+  if (r.status === "won") return (r.winner === me ? "You win by " : "You lose by ") + (r.reason || "checkmate") + (r.winner === me ? "! +10 coins" : ". Rematch?");
+  if (r.status === "draw") return "Draw by " + (r.reason || "agreement") + ". +3 coins";
+  if (!myTurn) return (st.turn === "w" ? r.xName : r.oName) + "'s turn";
+  return inChk ? "Your turn. Your king is in check!" : "Your turn";
+}
+
+function chessTap(sq) {
+  const r = cur; if (!r || r.game !== "chess" || r.status !== "playing") return;
+  const me = r.x === user.uid ? "X" : "O", color = me === "X" ? "w" : "b";
+  const st = Chess.parseFen(r.fen); if (st.turn !== color) return;
+  const p = st.board[sq], mine = p !== "" && (p === p.toUpperCase()) === (color === "w");
+  promoMoves = null;
+  if (mine) { csel = csel === sq ? null : sq; return render(r); }
+  if (csel !== null) {
+    const ms = Chess.legalMoves(st).filter((m) => m.from === csel && m.to === sq);
+    if (ms.length === 1) return commitChess(ms[0], me);
+    if (ms.length > 1) { promoMoves = ms; return render(r); }
+  }
+  csel = null; render(r);
+}
+
+async function commitChess(m, me) {
+  csel = null; promoMoves = null;
+  const ref = doc(db, "rooms", roomCode);
+  try {
+    await runTransaction(db, async (t) => {
+      const s = await t.get(ref); if (!s.exists()) return;
+      const r = s.data(), st = Chess.parseFen(r.fen);
+      if (r.status !== "playing" || (st.turn === "w") !== (me === "X")) return;
+      const ok = Chess.legalMoves(st).find((x) => x.from === m.from && x.to === m.to && x.promo === m.promo);
+      if (!ok) return;
+      const ns = Chess.makeMove(st, ok), res = Chess.status(ns);
+      t.update(ref, { fen: Chess.toFen(ns), last: [ok.from, ok.to], turn: ns.turn === "w" ? "X" : "O",
+        status: res.over ? (res.winner ? "won" : "draw") : "playing",
+        winner: res.winner === "w" ? "X" : res.winner === "b" ? "O" : "", reason: res.result });
+    });
+  } catch (e) { $("status").textContent = "Move failed. Check your internet."; }
+}
+
+$("resign").onclick = async () => {
+  if (!resignArmed) {
+    resignArmed = true; $("resign").textContent = "Tap again to resign";
+    setTimeout(() => { resignArmed = false; $("resign").textContent = "Resign"; }, 3000);
+    return;
+  }
+  resignArmed = false; $("resign").textContent = "Resign";
+  const r = cur; if (!r || r.status !== "playing") return;
+  const me = r.x === user.uid ? "X" : "O";
+  try { await updateDoc(doc(db, "rooms", roomCode), { status: "won", winner: me === "X" ? "O" : "X", reason: "resignation" }); } catch (e) {}
+};
+
+// lobby: pick the game
+function setGame(g) {
+  gameChoice = g;
+  $("gTtt").classList.toggle("on", g === "ttt"); $("gChess").classList.toggle("on", g === "chess");
+  $("gameInfo").textContent = g === "chess"
+    ? "Greek mythology chess: Zeus, Athena, Apollo, Pegasus and more. Full chess rules. Creator plays White."
+    : "Each player has 3 pieces. Place them, then move them to any empty box. First to make 3 in a row wins.";
+}
+$("gTtt").onclick = () => setGame("ttt");
+$("gChess").onclick = () => setGame("chess");
+setGame("ttt");
 
 function tap(i, me) {
   const r = cur; if (!r || r.status !== "playing" || r.turn !== me) return;
@@ -228,9 +348,11 @@ async function payout(r) {
 }
 
 $("again").onclick = async () => {
-  try {
-    await updateDoc(doc(db, "rooms", roomCode), { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false });
-  } catch (e) { $("status").textContent = "Could not start a rematch."; }
+  const fresh = cur && cur.game === "chess"
+    ? { fen: Chess.START, last: [], reason: "", turn: "X", status: "playing", winner: "", paid: false }
+    : { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false };
+  try { await updateDoc(doc(db, "rooms", roomCode), fresh); }
+  catch (e) { $("status").textContent = "Could not start a rematch."; }
 };
 
 // ---------- Neon marks + lightning line ----------
