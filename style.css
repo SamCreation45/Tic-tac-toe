@@ -98,3 +98,25 @@ body.chess .badge.talk{border-color:#52ff8a}
 .gcard:not(.soon):active{transform:scale(.98)}
 .back{margin:0 0 4px;padding:6px 12px;background:transparent;border-color:transparent;color:var(--o)}
 body.chess .back{color:#e8c46a}
+
+/* ===== Carrom ===== */
+.gc-carrom{border-color:#b8742f;background:linear-gradient(160deg,#5a2a12,#2a1208);box-shadow:0 0 16px rgba(232,176,74,.3)}
+.gc-carrom b{font-family:"Baloo 2",system-ui,sans-serif;font-size:17px;color:#fbeed0}
+.gc-carrom .gart{background:#3a1a0c}
+body.carrom{--panel:rgba(60,26,10,.72);--line:#b8742f;--mute:#dcc08e;--ink:#fbeed0;--x:#e8b04a;--o:#f3cf85;
+  background:radial-gradient(circle at 50% -10%,#6b2f14,#1a0904 68%) fixed}
+body.carrom h1,body.carrom h2,body.carrom #status{font-family:"Baloo 2",system-ui,sans-serif}
+body.carrom h1,body.carrom #status{text-shadow:0 0 10px rgba(232,176,74,.45)}
+body.carrom h2{color:#f3cf85}
+body.carrom .card{box-shadow:0 0 18px rgba(232,176,74,.18)}
+body.carrom .coins{border-color:#f3cf85;color:#f3cf85;box-shadow:0 0 12px rgba(232,176,74,.4)}
+body.carrom button.go{background:linear-gradient(90deg,#e8b04a,#b3641c);border-color:#f3cf85;color:#2b1405;box-shadow:0 0 14px rgba(232,176,74,.4)}
+body.carrom button.go.live{background:linear-gradient(90deg,#ff5470,#a8123a);color:#fff}
+body.carrom .back{color:#f3cf85}
+#carromWrap{max-width:460px;margin:0 auto}
+#ccanvas{display:block;width:100%;aspect-ratio:1;touch-action:none;border-radius:20px;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:crosshair}
+.srow{margin-top:10px}.srow label{margin:0 0 4px}
+.srow input[type=range]{padding:0;height:34px;accent-color:#e8b04a;background:transparent;border:0}
+.cinfo{white-space:pre-line;text-align:center;color:var(--mute);font-size:15px;margin-top:8px;min-height:44px}
+
+.gc-carrom .gart{background:transparent;padding:0}.gc-carrom .gart img{height:112px;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}

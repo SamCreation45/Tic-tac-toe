@@ -6,18 +6,24 @@ import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, ru
 import { firebaseConfig, iceServers } from "./firebase-config.js";
 import * as Chess from "./chess-engine.js";
 import { pieceSvg } from "./chess-pieces.js";
+import * as Carrom from "./carrom-engine.js";
+import * as CDraw from "./carrom-draw.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = (id) => document.getElementById(id);
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let anim = null, cbg = null, cs = { sx: 400, aim: null, flip: false };
 let picked = null, cur = null, csel = null, promoMoves = null, gameChoice = "ttt", resignArmed = false;
 let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false;
 
 function show(id) {
   for (const s of ["auth", "home", "lobby", "game"]) $(s).hidden = s !== id;
-  if (id !== "game") document.body.classList.toggle("chess", id === "lobby" && gameChoice === "chess");
+  if (id !== "game") {
+    document.body.classList.toggle("chess", id === "lobby" && gameChoice === "chess");
+    document.body.classList.toggle("carrom", id === "lobby" && gameChoice === "carrom");
+  }
   window.scrollTo(0, 0);
 }
 const cleanName = (t) => (t || "").trim().slice(0, 12) || "Player";
@@ -89,7 +95,9 @@ $("create").onclick = async () => {
       if ((await getDoc(ref)).exists()) continue;
       await setDoc(ref, { board: "---------", turn: "X", x: user.uid, xName: nameOf(), o: null, oName: "",
         status: "waiting", winner: "", line: [], paid: false, created: Date.now(),
-        game: gameChoice, ...(gameChoice === "chess" ? { fen: Chess.START, last: [], reason: "" } : {}) });
+        game: gameChoice,
+        ...(gameChoice === "chess" ? { fen: Chess.START, last: [], reason: "" }
+          : gameChoice === "carrom" ? { coins: Carrom.initialCoins(), queen: "board", shot: null, sn: 0, msg: "", reason: "" } : {}) });
       return enter(code);
     }
     $("lobbyMsg").textContent = "Could not create a room. Try again.";
@@ -124,8 +132,8 @@ function enter(code) {
 }
 function cleanupRoom() {
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null;
-  document.body.classList.remove("chess");
+  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null; stopAnim();
+  document.body.classList.remove("chess", "carrom");
 }
 function exitToLobby() { cleanupRoom(); leaving = false; show("lobby"); loadLeaderboard(); }
 
@@ -154,14 +162,15 @@ $("share").onclick = async () => {
 
 function render(r) {
   const me = r.x === user.uid ? "X" : "O";
-  const chess = r.game === "chess";
+  const chess = r.game === "chess", carrom = r.game === "carrom";
   voice.me = me; cur = r;
   document.body.classList.toggle("chess", chess);
-  $("board").hidden = chess; $("chessWrap").hidden = !chess;
-  $("resign").hidden = !(chess && r.status === "playing");
-  $("youBadge").textContent = "You (" + (chess ? (me === "X" ? "White" : "Black") : me) + ")";
+  document.body.classList.toggle("carrom", carrom);
+  $("board").hidden = chess || carrom; $("chessWrap").hidden = !chess; $("carromWrap").hidden = !carrom;
+  $("resign").hidden = !((chess || carrom) && r.status === "playing");
+  $("youBadge").textContent = "You (" + (chess || carrom ? (me === "X" ? "White" : "Black") : me) + ")";
   $("friendBadge").textContent = (me === "X" ? r.oName : r.xName) || "Waiting...";
-  $("status").textContent = chess ? renderChess(r, me) : renderTtt(r, me);
+  $("status").textContent = chess ? renderChess(r, me) : carrom ? renderCarrom(r, me) : renderTtt(r, me);
   $("share").hidden = r.status !== "waiting";
   $("again").hidden = !(r.status === "won" || r.status === "draw");
   if ((r.status === "won" || r.status === "draw") && !r.paid && me === "X") payout(r);
@@ -298,14 +307,18 @@ $("resign").onclick = async () => {
 // home: the player picks a game
 function setGame(g) {
   gameChoice = g;
-  $("gameTitle").textContent = g === "chess" ? "Chess: play with a friend" : "Tic-Tac-Toe: play with a friend";
+  const T = { ttt: "Tic-Tac-Toe", chess: "Chess", carrom: "Carrom" };
+  $("gameTitle").textContent = T[g] + ": play with a friend";
   $("gameInfo").textContent = g === "chess"
     ? "Greek mythology chess: Zeus, Athena, Apollo, Pegasus and more. Full chess rules. The room creator plays White."
+    : g === "carrom"
+    ? "Classic Synco-style carrom board. Slide your striker, drag back and release to shoot. Pocket all your coins and the queen. Creator plays White."
     : "Each player has 3 pieces. Place them, then move them to any empty box. First to make 3 in a row wins.";
   $("lobbyMsg").textContent = "";
 }
 $("pickTtt").onclick = () => { setGame("ttt"); show("lobby"); };
 $("pickChess").onclick = () => { setGame("chess"); show("lobby"); };
+$("pickCarrom").onclick = () => { setGame("carrom"); show("lobby"); };
 $("backHome").onclick = () => { show("home"); loadLeaderboard(); };
 $("artChess").innerHTML = pieceSvg("K") + pieceSvg("n");
 setGame("ttt");
@@ -355,8 +368,11 @@ async function payout(r) {
 }
 
 $("again").onclick = async () => {
-  const fresh = cur && cur.game === "chess"
+  const g = cur && cur.game;
+  const fresh = g === "chess"
     ? { fen: Chess.START, last: [], reason: "", turn: "X", status: "playing", winner: "", paid: false }
+    : g === "carrom"
+    ? { coins: Carrom.initialCoins(), queen: "board", shot: null, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false }
     : { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false };
   try { await updateDoc(doc(db, "rooms", roomCode), fresh); }
   catch (e) { $("status").textContent = "Could not start a rematch."; }
@@ -489,3 +505,116 @@ $("muteBtn").onclick = () => {
   const t = voice.stream && voice.stream.getAudioTracks()[0]; if (!t) return;
   t.enabled = !t.enabled; $("muteBtn").textContent = t.enabled ? "Mute" : "Unmute";
 };
+
+// ---------- Carrom (Synco-style board) ----------
+const cv = $("ccanvas"), cctx = cv.getContext("2d");
+const myMark = () => (cur && cur.x === user.uid ? "X" : "O");
+
+function sizeCanvas() {
+  const css = Math.min(460, $("carromWrap").clientWidth || 400), dpr = Math.min(window.devicePixelRatio || 1, 2.5), px = Math.round(css * dpr);
+  if (cv.width !== px) { cv.width = cv.height = px; cbg = null; }
+  if (!cbg) cbg = CDraw.makeBg(px);
+  return px;
+}
+function canAim() {
+  const r = cur;
+  return !!r && r.game === "carrom" && r.status === "playing" && !r.shot && !anim && r.turn === myMark();
+}
+function paintCarrom() {
+  const r = cur; if (!r || r.game !== "carrom") return;
+  const px = sizeCanvas(), me = myMark(); cs.flip = me === "O";
+  let bodies = r.coins, striker = null, aim = null, blocked = false;
+  if (anim) {
+    bodies = anim.sim.bodies.filter((b) => b.id !== "s");
+    const s = anim.sim.bodies[anim.sim.bodies.length - 1];
+    striker = s.on ? { x: s.x, y: s.y } : null;
+  } else if (canAim()) {
+    striker = { x: cs.sx, y: Carrom.BASE_Y[me] };
+    blocked = Carrom.strikerBlocked(r.coins, striker.x, striker.y);
+    aim = cs.aim;
+  }
+  CDraw.paint(cctx, px, cbg, { bodies, striker, flip: cs.flip, aim, blocked });
+}
+
+function renderCarrom(r, me) {
+  cs.flip = me === "O";
+  const mine = r.status === "playing" && r.turn === me && !r.shot;
+  $("strikerRow").hidden = !mine;
+  if (mine) $("strikerX").value = cs.sx;
+  if (r.shot) { if (!anim || anim.n !== r.shot.n) startAnim(r); }
+  else { if (anim) stopAnim(); paintCarrom(); }
+  const off = (t) => r.coins.filter((c) => c.t === t && !c.on).length;
+  const qn = { board: "on the board", pendX: "White must cover it", pendO: "Black must cover it", X: "White's", O: "Black's" }[r.queen] || "";
+  $("cinfo").textContent = "White " + off("w") + "/9  \u00b7  Black " + off("b") + "/9  \u00b7  Queen: " + qn + (r.msg ? "\n" + r.msg : "");
+  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
+  if (r.status === "won") return (r.winner === me ? "You win! +10 coins" : "You lose. Rematch?") + (r.reason === "resignation" ? " (resignation)" : "");
+  if (r.shot) return "Shot in motion...";
+  if (r.turn !== me) return (r.turn === "X" ? r.xName : r.oName) + "'s turn";
+  return "Your turn: slide the striker, then drag back and release";
+}
+
+function stopAnim() { if (anim) { cancelAnimationFrame(anim.raf); anim = null; } }
+function startAnim(r) {
+  stopAnim();
+  const sim = Carrom.makeSim(r.coins, r.shot);
+  anim = { n: r.shot.n, by: r.shot.by, sim, last: performance.now(), acc: 0, raf: 0 };
+  cs.aim = null;
+  const tick = (now) => {
+    if (!anim || anim.sim !== sim) return;
+    anim.acc += Math.min(now - anim.last, 100); anim.last = now;
+    let k = 0;
+    while (anim.acc >= Carrom.STEP_MS && k < 16 && !Carrom.settled(sim)) { Carrom.step(sim); anim.acc -= Carrom.STEP_MS; k++; }
+    paintCarrom();
+    if (Carrom.settled(sim)) return finishShot(anim);
+    anim.raf = requestAnimationFrame(tick);
+  };
+  anim.raf = requestAnimationFrame(tick);
+}
+// The shooter writes the result at once. The other phone waits 5 s, then writes it too if nobody has (shooter lost connection).
+function finishShot(a) {
+  const run = () => { if (anim === a || !a.committed) { a.committed = true; commitShot(a.n, a.sim, a.by); } };
+  if (a.by === myMark()) run(); else setTimeout(() => { if (anim === a) run(); }, 5000);
+}
+async function commitShot(n, sim, by) {
+  const ref = doc(db, "rooms", roomCode), other = by === "X" ? "O" : "X";
+  try {
+    await runTransaction(db, async (t) => {
+      const s = await t.get(ref); if (!s.exists()) return;
+      const r = s.data(); if (!r.shot || r.shot.n !== n) return;
+      const res = Carrom.resolve({ coins: r.coins, queen: r.queen }, sim, by);
+      t.update(ref, { coins: res.coins, queen: res.queen, turn: res.keep ? by : other, shot: null, msg: res.msg,
+        status: res.winner ? "won" : "playing", winner: res.winner, reason: res.winner ? "all coins pocketed" : "" });
+    });
+  } catch (e) { /* the other phone will finish it */ }
+}
+
+async function shoot(a, me) {
+  const r = cur, n = (r.sn || 0) + 1, spd = a.power * Carrom.VMAX;
+  const shot = { n, by: me, x: cs.sx, y: Carrom.BASE_Y[me], vx: Math.round(a.ux * spd * 1000) / 1000, vy: Math.round(a.uy * spd * 1000) / 1000 };
+  try { await updateDoc(doc(db, "rooms", roomCode), { shot, sn: n, msg: "" }); }
+  catch (e) { $("status").textContent = "Shot failed. Check your internet."; }
+}
+
+function toBoard(e) {
+  const rc = cv.getBoundingClientRect(), k = CDraw.TOTAL / rc.width;
+  let x = (e.clientX - rc.left) * k - CDraw.F, y = (e.clientY - rc.top) * k - CDraw.F;
+  if (cs.flip) { x = Carrom.W - x; y = Carrom.W - y; }
+  return [x, y];
+}
+function aimFrom(e) {
+  const [x, y] = toBoard(e), dx = cs.sx - x, dy = Carrom.BASE_Y[myMark()] - y, len = Math.hypot(dx, dy);
+  if (len < 4) return { ux: 0, uy: 0, power: 0 };
+  return { ux: dx / len, uy: dy / len, power: Math.min(len, 170) / 170 };
+}
+cv.onpointerdown = (e) => { if (!canAim()) return; cv.setPointerCapture(e.pointerId); cs.aim = aimFrom(e); paintCarrom(); e.preventDefault(); };
+cv.onpointermove = (e) => { if (!cs.aim) return; cs.aim = aimFrom(e); paintCarrom(); };
+cv.onpointerup = (e) => {
+  if (!cs.aim) return;
+  const a = aimFrom(e), me = myMark(); cs.aim = null;
+  if (a.power < 0.06) return paintCarrom();
+  if (Carrom.strikerBlocked(cur.coins, cs.sx, Carrom.BASE_Y[me])) { $("cinfo").textContent = "A coin is in the way. Slide the striker first."; return paintCarrom(); }
+  shoot(a, me);
+};
+cv.onpointercancel = () => { cs.aim = null; paintCarrom(); };
+$("strikerX").oninput = () => { cs.sx = +$("strikerX").value; paintCarrom(); };
+window.addEventListener("resize", () => { cbg = null; paintCarrom(); });

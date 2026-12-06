@@ -3,7 +3,7 @@
 Neon Tic-Tac-Toe with live voice chat. Free stack: Firebase (login + database), GitHub (code), Vercel (website).
 No build step and nothing to install. Coins are for fun only (no cash).
 
-Files: index.html, style.css, app.js (the game), firebase-config.js (YOUR keys), firestore.rules (database security),
+Games: Tic-Tac-Toe (3 pieces) and Greek mythology Chess. Files: index.html, style.css, app.js (rooms, voice, UI), chess-engine.js (chess rules), chess-pieces.js (Greek piece art), firebase-config.js (YOUR keys), firestore.rules (database security),
 manifest.json + icons (install on phone), vercel.json (microphone permission).
 
 ------------------------------------------------------------
@@ -46,7 +46,7 @@ Firebase > Authentication > Settings > **Authorized domains** > Add domain > pas
 2. Player 1: **Create room** > tap **Share room code** (sends the code by WhatsApp etc.).
 3. Player 2: type the 4-letter code > **Join room**.
 4. Both tap **Join voice** and allow the microphone. A green glow shows who is speaking. Use Mute when needed.
-5. Win = 10 coins, draw = 3 coins. Top 5 players show on the leaderboard.
+5. Rules: each player has only 3 pieces. Place all 3, then move your pieces (tap your piece, then tap any empty box) until someone makes 3 in a row. Win = 10 coins. Top 5 players show on the leaderboard.
 Install like an app: Chrome menu > "Add to Home screen" (iPhone Safari: Share > Add to Home Screen).
 
 ## 8. Updating the game later
@@ -77,3 +77,29 @@ Note: these values are visible in the browser. Use a free/limited account, never
   Fine for friends. For a public launch, move payouts to a Cloud Function (Firebase Blaze plan) and remove client coin writes.
 - Rooms are not auto-deleted if both players just close the browser. Add a Firestore TTL policy on `created` later.
 - Keep it free-to-play: no deposits, no cash prizes (Indian law bans real-money games).
+
+## 12. Game 2: Greek mythology chess
+- Lobby: choose **Chess**, then Create room. The creator plays White, the friend plays Black. Voice chat works the same.
+- Pieces: Zeus (king), Athena (queen), Doric temple (rook), Apollo's lyre (bishop), Pegasus (knight), Spartan hoplite (pawn).
+- Board: hand-painted style tiles with a gold-and-terracotta Greek key (meander) frame.
+- Full rules: castling, en passant, promotion (you choose the piece), check, checkmate, stalemate, insufficient material, 50-move draw, resign.
+- Not included yet: threefold repetition draw, draw offers, clock.
+- Updating from the Tic-Tac-Toe version: upload these 5 files to GitHub (same names replace, new names are added):
+  app.js, index.html, style.css, chess-engine.js, chess-pieces.js. No Firestore rules change is needed.
+
+## 13. Home page = game hub
+- After login the player sees **Choose your game**: Tic-Tac-Toe and Chess cards, plus "Coming soon" cards (Ludo, Carrom).
+- Tap a game to open its room screen (Create room / Join with code). The "All games" button goes back home.
+- To add a new game later: add a card in `index.html` (section `home`) and a render function in `app.js`.
+- Updating from the chess version: upload only `app.js`, `index.html` and `style.css` to GitHub.
+
+## 14. Game 3: Carrom (Synco-style board)
+- Home > Carrom > Create room. The creator plays White, the friend plays Black. Each player sees their own side at the bottom.
+- How to shoot: slide the striker along your baseline with the slider, then touch the board, drag BACK (like a catapult) and release.
+  The white dotted line shows where the striker will go. The bar at the bottom shows power.
+- Rules: pocket your own coin and you play again. Pocketing the striker is a foul (one of your coins goes back). Pocketing the queen
+  needs a cover (pocket one of your own coins in the same or the next shot) or the queen returns to the center. You cannot pocket
+  your last coin before the queen. Clear all 9 of your coins to win.
+- Physics runs on both phones with the same code, and the shooter's phone saves the final result (the other phone saves it after 5 seconds if needed).
+- New app icon: a "K" with carrom coins (files icon-96.png, icon-192.png, icon-512.png).
+- Updating from the chess version: upload app.js, index.html, style.css, carrom-engine.js, carrom-draw.js, icon-96.png, icon-192.png, icon-512.png.
