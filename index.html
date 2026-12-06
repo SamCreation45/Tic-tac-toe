@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a031c">
+<title>Kali Kootam - Play with friends</title>
+<link rel="icon" href="icon-96.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><div class="brand"><img src="icon-96.png" alt="" width="40" height="40"><h1>Kali Kootam</h1></div><div class="coins" id="coins" hidden></div></header>
+
+  <section id="auth" class="card" hidden>
+    <h2>Sign in</h2>
+    <label for="name">Your name</label><input id="name" maxlength="12" value="Player">
+    <button class="go" id="guest" type="button">Play as guest</button>
+    <hr>
+    <label for="phone">Or sign in with mobile (OTP)</label>
+    <input id="phone" type="tel" value="+91">
+    <button id="sendOtp" type="button">Send OTP</button>
+    <div id="otpBox" hidden><label for="otp">OTP</label><input id="otp" inputmode="numeric" maxlength="6"><button id="verify" type="button">Verify</button></div>
+    <div id="recaptcha"></div>
+    <p class="mute" id="authMsg"></p>
+  </section>
+
+  <section id="lobby" hidden>
+    <div class="card">
+      <h2>Play with a friend</h2>
+      <button class="go" id="create" type="button">Create room</button>
+      <label for="code">Or enter your friend's code</label>
+      <input id="code" maxlength="4" autocapitalize="characters">
+      <button id="join" type="button">Join room</button>
+      <p class="mute" id="lobbyMsg"></p>
+    </div>
+    <div class="card"><h2>Leaderboard</h2><div id="lb"><p class="mute">Loading...</p></div>
+      <p class="mute">Coins are for fun only and have no cash value.</p></div>
+    <button id="signout" type="button">Sign out</button>
+  </section>
+
+  <section id="game" hidden>
+    <div id="roomCode" class="mute"></div>
+    <div id="status" aria-live="polite"></div>
+    <div id="board"></div>
+    <div class="acts"><button id="share" type="button" hidden>Share room code</button></div>
+    <div class="card voice">
+      <div class="badges"><span id="youBadge" class="badge"></span><span id="friendBadge" class="badge"></span></div>
+      <div class="acts"><button id="voiceBtn" type="button" class="go">Join voice</button><button id="muteBtn" type="button" hidden>Mute</button></div>
+      <p class="mute" id="voiceMsg">Talk with your friend while you play.</p>
+      <audio id="remoteAudio" autoplay playsinline></audio>
+    </div>
+    <div class="acts"><button id="again" type="button" hidden>Rematch</button><button id="leave" type="button">Leave room</button></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
