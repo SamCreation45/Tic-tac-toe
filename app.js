@@ -15,7 +15,11 @@ const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 let picked = null, cur = null, csel = null, promoMoves = null, gameChoice = "ttt", resignArmed = false;
 let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false;
 
-function show(id) { for (const s of ["auth", "lobby", "game"]) $(s).hidden = s !== id; }
+function show(id) {
+  for (const s of ["auth", "home", "lobby", "game"]) $(s).hidden = s !== id;
+  if (id !== "game") document.body.classList.toggle("chess", id === "lobby" && gameChoice === "chess");
+  window.scrollTo(0, 0);
+}
 const cleanName = (t) => (t || "").trim().slice(0, 12) || "Player";
 function displayName(u) {
   return u.displayName || (u.phoneNumber ? "Player" + u.phoneNumber.slice(-4) : cleanName($("name").value));
@@ -55,7 +59,7 @@ onAuthStateChanged(auth, async (u) => {
   unsubUser = onSnapshot(doc(db, "users", u.uid), (s) => {
     if (s.exists()) { $("coins").hidden = false; $("coins").textContent = s.data().coins + " coins"; }
   });
-  show("lobby"); loadLeaderboard();
+  show("home"); loadLeaderboard();
 });
 
 async function loadLeaderboard() {
@@ -291,16 +295,19 @@ $("resign").onclick = async () => {
   try { await updateDoc(doc(db, "rooms", roomCode), { status: "won", winner: me === "X" ? "O" : "X", reason: "resignation" }); } catch (e) {}
 };
 
-// lobby: pick the game
+// home: the player picks a game
 function setGame(g) {
   gameChoice = g;
-  $("gTtt").classList.toggle("on", g === "ttt"); $("gChess").classList.toggle("on", g === "chess");
+  $("gameTitle").textContent = g === "chess" ? "Chess: play with a friend" : "Tic-Tac-Toe: play with a friend";
   $("gameInfo").textContent = g === "chess"
-    ? "Greek mythology chess: Zeus, Athena, Apollo, Pegasus and more. Full chess rules. Creator plays White."
+    ? "Greek mythology chess: Zeus, Athena, Apollo, Pegasus and more. Full chess rules. The room creator plays White."
     : "Each player has 3 pieces. Place them, then move them to any empty box. First to make 3 in a row wins.";
+  $("lobbyMsg").textContent = "";
 }
-$("gTtt").onclick = () => setGame("ttt");
-$("gChess").onclick = () => setGame("chess");
+$("pickTtt").onclick = () => { setGame("ttt"); show("lobby"); };
+$("pickChess").onclick = () => { setGame("chess"); show("lobby"); };
+$("backHome").onclick = () => { show("home"); loadLeaderboard(); };
+$("artChess").innerHTML = pieceSvg("K") + pieceSvg("n");
 setGame("ttt");
 
 function tap(i, me) {

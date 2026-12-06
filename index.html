@@ -28,10 +28,29 @@
     <p class="mute" id="authMsg"></p>
   </section>
 
+  <section id="home" hidden>
+    <h2 class="hubtitle">Choose your game</h2>
+    <div class="games">
+      <button class="gcard gc-ttt" id="pickTtt" type="button">
+        <div class="gart"><svg viewBox="0 0 100 100" width="92" height="92" aria-hidden="true"><path d="M34 6V94M66 6V94M6 34H94M6 66H94" stroke="#8a5cff" stroke-width="3" stroke-linecap="round"/><path d="M12 12L28 28M28 12L12 28M72 72L88 88M88 72L72 88" stroke="#ff3df2" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="50" r="11" stroke="#3dfff0" stroke-width="6" fill="none"/><circle cx="80" cy="20" r="9" stroke="#3dfff0" stroke-width="6" fill="none"/></svg></div>
+        <b>Tic-Tac-Toe</b><span>Neon duel. 3 pieces each, place then move.</span>
+      </button>
+      <button class="gcard gc-chess" id="pickChess" type="button">
+        <div class="gart" id="artChess"></div>
+        <b>Chess</b><span>Greek myths: Zeus, Athena, Pegasus.</span>
+      </button>
+      <div class="gcard soon" aria-disabled="true"><div class="gart">🎲</div><b>Ludo</b><span>Coming soon</span></div>
+      <div class="gcard soon" aria-disabled="true"><div class="gart">🎯</div><b>Carrom</b><span>Coming soon</span></div>
+    </div>
+    <div class="card"><h2>Leaderboard</h2><div id="lb"><p class="mute">Loading...</p></div>
+      <p class="mute">Coins are for fun only and have no cash value.</p></div>
+    <button id="signout" type="button">Sign out</button>
+  </section>
+
   <section id="lobby" hidden>
+    <button id="backHome" type="button" class="back">&larr; All games</button>
     <div class="card">
-      <h2>Play with a friend</h2>
-      <div class="seg" role="group" aria-label="Choose game"><button id="gTtt" type="button" class="on">Tic-Tac-Toe</button><button id="gChess" type="button">Chess</button></div>
+      <h2 id="gameTitle">Play with a friend</h2>
       <p class="mute" id="gameInfo"></p>
       <button class="go" id="create" type="button">Create room</button>
       <label for="code">Or enter your friend's code</label>
@@ -39,9 +58,6 @@
       <button id="join" type="button">Join room</button>
       <p class="mute" id="lobbyMsg"></p>
     </div>
-    <div class="card"><h2>Leaderboard</h2><div id="lb"><p class="mute">Loading...</p></div>
-      <p class="mute">Coins are for fun only and have no cash value.</p></div>
-    <button id="signout" type="button">Sign out</button>
   </section>
 
   <section id="game" hidden>
