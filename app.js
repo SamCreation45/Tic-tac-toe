@@ -10,6 +10,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = (id) => document.getElementById(id);
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let picked = null, cur = null;
 let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false;
 
 function show(id) { for (const s of ["auth", "lobby", "game"]) $(s).hidden = s !== id; }
@@ -116,7 +117,7 @@ function enter(code) {
 }
 function cleanupRoom() {
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-  stopVoice(); voice.lastStatus = null; roomCode = null;
+  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null;
 }
 function exitToLobby() { cleanupRoom(); leaving = false; show("lobby"); loadLeaderboard(); }
 
@@ -148,15 +149,21 @@ function render(r) {
   voice.me = me;
   $("youBadge").textContent = "You (" + me + ")";
   $("friendBadge").textContent = (me === "X" ? r.oName : r.xName) || "Waiting...";
+  cur = r;
+  const myCount = r.board.split(me).length - 1;           // my pieces on the board
+  const placing = myCount < 3;                             // still putting my 3 pieces down
+  if (r.status !== "playing" || r.turn !== me) picked = null;
   const b = $("board"); b.innerHTML = "";
   for (let i = 0; i < 9; i++) {
     const c = document.createElement("button"); c.type = "button"; c.className = "cell";
     const m = r.board[i] === "-" ? "" : r.board[i];
     c.innerHTML = MARKS[m] || ""; if (m) c.classList.add(m);
     if (r.line.includes(i)) c.classList.add("win");
-    c.disabled = !!m || r.status !== "playing" || r.turn !== me;
+    if (picked === i) c.classList.add("sel");
+    const myTurn = r.status === "playing" && r.turn === me;
+    c.disabled = !(myTurn && (placing ? !m : (m === me || (!m && picked !== null))));
     c.setAttribute("aria-label", "Square " + (i + 1) + (m ? ", " + m : ""));
-    c.onclick = () => move(i, me);
+    c.onclick = () => tap(i, me);
     b.append(c);
   }
   if (r.line.length) bolt(b, r.line);
@@ -164,7 +171,9 @@ function render(r) {
   if (r.status === "waiting") s = "Share code " + roomCode + " with your friend";
   else if (r.status === "won") s = r.winner === me ? "You win! +10 coins" : "You lost. Rematch?";
   else if (r.status === "draw") s = "Draw. +3 coins";
-  else s = r.turn === me ? "Your turn (" + me + ")" : (r.turn === "X" ? r.xName : r.oName) + "'s turn";
+  else if (r.turn !== me) s = (r.turn === "X" ? r.xName : r.oName) + "'s turn";
+  else if (placing) s = "Your turn: place a piece (" + (3 - myCount) + " left)";
+  else s = picked === null ? "Your turn: tap one of your pieces" : "Now tap an empty box";
   $("status").textContent = s;
   $("share").hidden = r.status !== "waiting";
   $("again").hidden = !(r.status === "won" || r.status === "draw");
@@ -174,19 +183,31 @@ function render(r) {
   voice.lastStatus = r.status;
 }
 
-async function move(i, me) {
+function tap(i, me) {
+  const r = cur; if (!r || r.status !== "playing" || r.turn !== me) return;
+  const placing = r.board.split(me).length - 1 < 3;
+  if (placing) { picked = null; return commit(i, null, me); }
+  if (r.board[i] === me) { picked = picked === i ? null : i; return render(r); }
+  if (picked !== null && r.board[i] === "-") { const from = picked; picked = null; return commit(i, from, me); }
+}
+
+// Place a piece (from = null) or move one of your pieces (from = its box) to an empty box.
+async function commit(to, from, me) {
   const ref = doc(db, "rooms", roomCode);
   try {
     await runTransaction(db, async (t) => {
       const s = await t.get(ref); if (!s.exists()) return;
       const r = s.data();
-      if (r.status !== "playing" || r.turn !== me || r.board[i] !== "-") return;
-      const cells = r.board.split(""); cells[i] = me;
+      if (r.status !== "playing" || r.turn !== me || r.board[to] !== "-") return;
+      const cells = r.board.split("");
+      const mine = cells.filter((c) => c === me).length;
+      if (from === null) { if (mine >= 3) return; }
+      else { if (mine < 3 || cells[from] !== me) return; cells[from] = "-"; }
+      cells[to] = me;
       let winner = "", line = [];
       for (const l of LINES) if (cells[l[0]] !== "-" && cells[l[0]] === cells[l[1]] && cells[l[0]] === cells[l[2]]) { winner = cells[l[0]]; line = l; }
-      const full = cells.every((c) => c !== "-");
       t.update(ref, { board: cells.join(""), turn: me === "X" ? "O" : "X",
-        status: winner ? "won" : full ? "draw" : "playing", winner, line });
+        status: winner ? "won" : "playing", winner, line });
     });
   } catch (e) { $("status").textContent = "Move failed. Check your internet."; }
 }
