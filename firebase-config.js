@@ -1,16 +1,13 @@
-// STEP 1: paste your Firebase web config here
-// (Firebase Console > Project settings > General > Your apps > Web app > "Config").
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDFUieF7FGFPYybYFzeZBJcBN2tw0B6oYE",
+  authDomain: "tic-tac-toe-4cc46.firebaseapp.com",
+  projectId: "tic-tac-toe-4cc46",
+  storageBucket: "tic-tac-toe-4cc46.firebasestorage.app",
+  messagingSenderId: "200451739606",
+  appId: "1:200451739606:web:ec27a67c235d5508b3de77"
 };
 
-// STEP 2 (only if voice fails on mobile data): add a TURN server.
-// Get free credentials from a TURN provider (see README, section 9), then remove the // below and fill in.
 export const iceServers = [
   { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
-  // { urls: "turn:YOUR_TURN_HOST:443?transport=tcp", username: "YOUR_USER", credential: "YOUR_PASSWORD" },
+  { urls: "stun:stun1.l.google.com:19302" }
 ];
