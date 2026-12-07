@@ -120,3 +120,29 @@ body.carrom .back{color:#f3cf85}
 .cinfo{white-space:pre-line;text-align:center;color:var(--mute);font-size:15px;margin-top:8px;min-height:44px}
 
 .gc-carrom .gart{background:transparent;padding:0}.gc-carrom .gart img{height:112px;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+
+/* ===== Mini Ludo (pastel flower theme) ===== */
+.morehint{text-align:center;margin:-4px 0 12px}
+.gc-ludo{border-color:#f2b9cc;background:linear-gradient(160deg,#fff3e8,#fde0ea);box-shadow:0 0 16px rgba(239,127,168,.35)}
+.gc-ludo b{font-family:"Baloo 2",system-ui,sans-serif;font-size:17px;color:#c2477a}.gc-ludo span{color:#8d6a63}
+.gc-ludo .gart{background:transparent;padding:0}.gc-ludo .gart img{height:112px;width:auto;border-radius:18px;filter:drop-shadow(0 3px 6px rgba(150,70,90,.35))}
+body.ludo{--panel:rgba(255,255,255,.8);--line:#f2b9cc;--mute:#8d6a63;--ink:#5a3a35;--x:#e8639a;--o:#e8639a;
+  background:radial-gradient(circle at 50% -10%,#fff3e8,#fbd3e1 70%) fixed}
+body.ludo h1,body.ludo h2,body.ludo #status{font-family:"Baloo 2",system-ui,sans-serif;text-shadow:none}
+body.ludo h1,body.ludo h2{color:#e8639a}
+body.ludo .card{box-shadow:0 4px 18px rgba(232,99,154,.18)}
+body.ludo input,body.ludo button{background:#fff;color:#5a3a35;border-color:#f2b9cc}
+body.ludo button.go{background:linear-gradient(90deg,#f48fb8,#e8639a);color:#fff;border-color:#e8639a;box-shadow:0 0 14px rgba(232,99,154,.35)}
+body.ludo button.go:disabled{opacity:.55;box-shadow:none}
+body.ludo button.go.live{background:linear-gradient(90deg,#ff5470,#a8123a)}
+body.ludo .coins{border-color:#e8639a;color:#e8639a;box-shadow:0 0 10px rgba(232,99,154,.3);background:#fff}
+body.ludo .back{color:#e8639a;background:transparent}
+body.ludo .badge.talk{border-color:#3fae6a;color:#2e8b57;box-shadow:0 0 12px #52c27a}
+#ludoWrap{max-width:460px;margin:0 auto}
+#lcanvas{display:block;width:100%;aspect-ratio:1;border-radius:20px;box-shadow:0 8px 28px rgba(150,70,90,.35);touch-action:manipulation}
+.lbar{display:flex;gap:14px;align-items:center;margin-top:12px}
+.ldice{width:76px;height:76px;flex:none;border-radius:16px;background:#fff;border:3px solid #f2b9cc;box-shadow:0 4px 0 #e9a3bb;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:10px}
+.ldice i{border-radius:50%;margin:auto;width:13px;height:13px;background:transparent}.ldice i.on{background:#e8639a}
+.ldice.rolling{animation:lshake .18s infinite}
+@keyframes lshake{0%{transform:rotate(-6deg)}50%{transform:rotate(6deg) translateY(-3px)}100%{transform:rotate(-6deg)}}
+.lbar .go{margin:0;flex:1;height:64px;font-size:20px}

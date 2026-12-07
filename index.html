@@ -8,7 +8,7 @@
 <link rel="icon" href="icon-96.png">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Cinzel:wght@600;800&family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Cinzel:wght@600;800&family=Baloo+2:wght@600;800&family=Pacifico&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -44,8 +44,12 @@
         <div class="gart"><img src="carrom-icon.png" alt="" width="112" height="112"></div>
         <b>Carrom</b><span>Synco-style board. Flick and pocket.</span>
       </button>
-      <div class="gcard soon" aria-disabled="true"><div class="gart">🎲</div><b>Ludo</b><span>Coming soon</span></div>
+      <button class="gcard gc-ludo" id="pickLudo" type="button">
+        <div class="gart"><img src="ludo-icon.png" alt="" width="112" height="112"></div>
+        <b>Mini Ludo</b><span>Flower tokens. Roll a 6 and race home.</span>
+      </button>
     </div>
+    <p class="mute morehint">More games coming soon...</p>
     <div class="card"><h2>Leaderboard</h2><div id="lb"><p class="mute">Loading...</p></div>
       <p class="mute">Coins are for fun only and have no cash value.</p></div>
     <button id="signout" type="button">Sign out</button>
@@ -77,6 +81,11 @@
       <canvas id="ccanvas" aria-label="Carrom board"></canvas>
       <div id="strikerRow" class="srow" hidden><label for="strikerX">Move striker</label><input type="range" id="strikerX" min="160" max="640" step="1" value="400"></div>
       <div id="cinfo" class="cinfo" aria-live="polite"></div>
+    </div>
+    <div id="ludoWrap" hidden>
+      <canvas id="lcanvas" aria-label="Ludo board"></canvas>
+      <div class="lbar"><div id="ludoDice" class="ldice" aria-label="Dice"></div><button id="ludoRoll" type="button" class="go">Roll dice</button></div>
+      <div id="linfo" class="cinfo" aria-live="polite"></div>
     </div>
     <div class="card voice">
       <div class="badges"><span id="youBadge" class="badge"></span><span id="friendBadge" class="badge"></span></div>

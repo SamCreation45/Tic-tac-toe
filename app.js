@@ -8,6 +8,8 @@ import * as Chess from "./chess-engine.js";
 import { pieceSvg } from "./chess-pieces.js";
 import * as Carrom from "./carrom-engine.js";
 import * as CDraw from "./carrom-draw.js";
+import * as Ludo from "./ludo-engine.js";
+import * as LDraw from "./ludo-draw.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -23,6 +25,7 @@ function show(id) {
   if (id !== "game") {
     document.body.classList.toggle("chess", id === "lobby" && gameChoice === "chess");
     document.body.classList.toggle("carrom", id === "lobby" && gameChoice === "carrom");
+    document.body.classList.toggle("ludo", id === "lobby" && gameChoice === "ludo");
   }
   window.scrollTo(0, 0);
 }
@@ -97,7 +100,8 @@ $("create").onclick = async () => {
         status: "waiting", winner: "", line: [], paid: false, created: Date.now(),
         game: gameChoice,
         ...(gameChoice === "chess" ? { fen: Chess.START, last: [], reason: "" }
-          : gameChoice === "carrom" ? { coins: Carrom.initialCoins(), queen: "board", shot: null, sn: 0, msg: "", reason: "" } : {}) });
+          : gameChoice === "carrom" ? { coins: Carrom.initialCoins(), queen: "board", shot: null, sn: 0, msg: "", reason: "" }
+          : gameChoice === "ludo" ? { tk: Ludo.newTokens(), dice: null, noMove: false, sixes: 0, rn: 0, msg: "", reason: "" } : {}) });
       return enter(code);
     }
     $("lobbyMsg").textContent = "Could not create a room. Try again.";
@@ -132,8 +136,8 @@ function enter(code) {
 }
 function cleanupRoom() {
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null; stopAnim();
-  document.body.classList.remove("chess", "carrom");
+  stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null; stopAnim(); stopLudo();
+  document.body.classList.remove("chess", "carrom", "ludo");
 }
 function exitToLobby() { cleanupRoom(); leaving = false; show("lobby"); loadLeaderboard(); }
 
@@ -162,15 +166,16 @@ $("share").onclick = async () => {
 
 function render(r) {
   const me = r.x === user.uid ? "X" : "O";
-  const chess = r.game === "chess", carrom = r.game === "carrom";
+  const chess = r.game === "chess", carrom = r.game === "carrom", ludo = r.game === "ludo";
   voice.me = me; cur = r;
   document.body.classList.toggle("chess", chess);
   document.body.classList.toggle("carrom", carrom);
-  $("board").hidden = chess || carrom; $("chessWrap").hidden = !chess; $("carromWrap").hidden = !carrom;
-  $("resign").hidden = !((chess || carrom) && r.status === "playing");
-  $("youBadge").textContent = "You (" + (chess || carrom ? (me === "X" ? "White" : "Black") : me) + ")";
+  document.body.classList.toggle("ludo", ludo);
+  $("board").hidden = chess || carrom || ludo; $("chessWrap").hidden = !chess; $("carromWrap").hidden = !carrom; $("ludoWrap").hidden = !ludo;
+  $("resign").hidden = !((chess || carrom || ludo) && r.status === "playing");
+  $("youBadge").textContent = "You (" + (chess || carrom ? (me === "X" ? "White" : "Black") : ludo ? (me === "X" ? "Pink" : "Yellow") : me) + ")";
   $("friendBadge").textContent = (me === "X" ? r.oName : r.xName) || "Waiting...";
-  $("status").textContent = chess ? renderChess(r, me) : carrom ? renderCarrom(r, me) : renderTtt(r, me);
+  $("status").textContent = chess ? renderChess(r, me) : carrom ? renderCarrom(r, me) : ludo ? renderLudo(r, me) : renderTtt(r, me);
   $("share").hidden = r.status !== "waiting";
   $("again").hidden = !(r.status === "won" || r.status === "draw");
   if ((r.status === "won" || r.status === "draw") && !r.paid && me === "X") payout(r);
@@ -307,10 +312,12 @@ $("resign").onclick = async () => {
 // home: the player picks a game
 function setGame(g) {
   gameChoice = g;
-  const T = { ttt: "Tic-Tac-Toe", chess: "Chess", carrom: "Carrom" };
+  const T = { ttt: "Tic-Tac-Toe", chess: "Chess", carrom: "Carrom", ludo: "Mini Ludo" };
   $("gameTitle").textContent = T[g] + ": play with a friend";
   $("gameInfo").textContent = g === "chess"
     ? "Greek mythology chess: Zeus, Athena, Apollo, Pegasus and more. Full chess rules. The room creator plays White."
+    : g === "ludo"
+    ? "Mini Indian Ludo with 2 flower tokens each. Roll a 6 to leave home, capture the other player's flowers, and bring both home first. Creator plays Pink."
     : g === "carrom"
     ? "Classic Synco-style carrom board. Slide your striker, drag back and release to shoot. Pocket all your coins and the queen. Creator plays White."
     : "Each player has 3 pieces. Place them, then move them to any empty box. First to make 3 in a row wins.";
@@ -319,6 +326,7 @@ function setGame(g) {
 $("pickTtt").onclick = () => { setGame("ttt"); show("lobby"); };
 $("pickChess").onclick = () => { setGame("chess"); show("lobby"); };
 $("pickCarrom").onclick = () => { setGame("carrom"); show("lobby"); };
+$("pickLudo").onclick = () => { setGame("ludo"); show("lobby"); };
 $("backHome").onclick = () => { show("home"); loadLeaderboard(); };
 $("artChess").innerHTML = pieceSvg("K") + pieceSvg("n");
 setGame("ttt");
@@ -373,6 +381,8 @@ $("again").onclick = async () => {
     ? { fen: Chess.START, last: [], reason: "", turn: "X", status: "playing", winner: "", paid: false }
     : g === "carrom"
     ? { coins: Carrom.initialCoins(), queen: "board", shot: null, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false }
+    : g === "ludo"
+    ? { tk: Ludo.newTokens(), dice: null, noMove: false, sixes: 0, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false }
     : { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false };
   try { await updateDoc(doc(db, "rooms", roomCode), fresh); }
   catch (e) { $("status").textContent = "Could not start a rematch."; }
@@ -618,3 +628,139 @@ cv.onpointerup = (e) => {
 cv.onpointercancel = () => { cs.aim = null; paintCarrom(); };
 $("strikerX").oninput = () => { cs.sx = +$("strikerX").value; paintCarrom(); };
 window.addEventListener("resize", () => { cbg = null; paintCarrom(); });
+
+// ---------- Mini Indian Ludo ----------
+const lcv = $("lcanvas"), lctx = lcv.getContext("2d"), TPP = Ludo.TOKENS_PER_PLAYER;
+const L = { room: null, shown: [], lastRn: 0, lastDice: 1, rolling: false, face: 1, raf: 0, last: 0, bg: null, auto: null };
+const myMarkL = () => (cur && cur.x === user.uid ? "X" : "O");
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+for (let i = 0; i < 9; i++) $("ludoDice").appendChild(document.createElement("i"));
+const setDice = (v) => [...$("ludoDice").children].forEach((e, i) => e.classList.toggle("on", PIPS[v].includes(i)));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { L.bg = null; });
+
+function ludoSize() {
+  const css = Math.min(460, $("ludoWrap").clientWidth || 400), dpr = Math.min(window.devicePixelRatio || 1, 2.5), px = Math.round(css * dpr);
+  if (lcv.width !== px) { lcv.width = lcv.height = px; L.bg = null; }
+  if (!L.bg) L.bg = LDraw.makeBg(px);
+  return px;
+}
+const ludoAnimating = () => !!cur && L.shown.some((p, i) => p !== cur.tk[i]);
+function ludoMovable() {                         // tokens I can tap right now
+  const r = cur, me = myMarkL();
+  if (!r || r.game !== "ludo" || r.status !== "playing" || r.turn !== me || r.dice == null || r.noMove || L.rolling || ludoAnimating()) return [];
+  return Ludo.legalMoves(r.tk, me, r.dice);
+}
+
+function renderLudo(r, me) {
+  if (L.room !== roomCode) {                      // first time in this room: no animation
+    L.room = roomCode; L.shown = r.tk.slice(); L.lastRn = r.rn || 0; L.rolling = false;
+    if (L.auto) { clearTimeout(L.auto.timer); L.auto = null; }
+  } else if ((r.rn || 0) !== L.lastRn) { L.lastRn = r.rn || 0; if (r.dice != null) startRolling(); }
+  if (r.dice != null) L.lastDice = r.dice;
+  ludoSize();
+  if (!L.raf) { L.last = 0; L.raf = requestAnimationFrame(ludoLoop); }
+  return ludoUI();
+}
+function stopLudo() {
+  cancelAnimationFrame(L.raf); L.raf = 0; L.room = null; L.rolling = false;
+  if (L.auto) { clearTimeout(L.auto.timer); L.auto = null; }
+}
+function startRolling() {
+  L.rolling = true; const t0 = performance.now();
+  const tick = () => {
+    if (!L.rolling) return;
+    if (performance.now() - t0 > 650) { L.rolling = false; if (cur && cur.game === "ludo") $("status").textContent = ludoUI(); return; }
+    L.face = 1 + Math.floor(Math.random() * 6); setDice(L.face); setTimeout(tick, 75);
+  };
+  tick();
+}
+
+function ludoLoop(now) {
+  const r = cur;
+  if (!r || r.game !== "ludo" || L.room !== roomCode) { L.raf = 0; return; }
+  const dt = Math.min(now - (L.last || now), 80); L.last = now;
+  let changed = false;
+  for (let i = 0; i < r.tk.length; i++) {
+    const t = r.tk[i], s = L.shown[i];
+    if (s === t) continue;
+    changed = true;
+    if (t < s) L.shown[i] = t;                     // sent home: snap
+    else if (s === -1) L.shown[i] = 0;             // leaves the yard
+    else L.shown[i] = Math.min(t, s + dt / 110);   // hops about 9 cells a second
+  }
+  if (changed && !ludoAnimating()) $("status").textContent = ludoUI();   // hop finished: unlock the dice
+  const px = ludoSize(), mv = ludoMovable();
+  LDraw.paint(lctx, px, L.bg, r.tk.map((_, i) => ({ pl: i < TPP ? "X" : "O", k: i % TPP, p: L.shown[i], glow: mv.includes(i) })), now);
+  L.raf = requestAnimationFrame(ludoLoop);
+}
+
+function ludoUI() {
+  const r = cur, me = myMarkL(), mine = r.status === "playing" && r.turn === me, busy = L.rolling || ludoAnimating();
+  setDice(L.rolling ? L.face : (r.dice != null ? r.dice : L.lastDice));
+  $("ludoDice").classList.toggle("rolling", L.rolling);
+  $("ludoRoll").disabled = !(mine && r.dice == null && !busy);
+  $("ludoRoll").textContent = mine && r.dice == null ? "Roll dice" : "Waiting...";
+  const home = (pl) => Ludo.tokensOf(pl).filter((i) => r.tk[i] === Ludo.HOME).length;
+  $("linfo").textContent = "Pink " + home("X") + "/" + TPP + " home  \u00b7  Yellow " + home("O") + "/" + TPP + " home" + (r.msg ? "\n" + r.msg : "");
+  const mv = ludoMovable(), nm = r.turn === "X" ? r.xName : r.oName;
+  if (mine && !busy && r.dice != null) {
+    const key = (r.rn || 0) + (r.noMove ? "p" : mv.length === 1 ? "m" + mv[0] : "");
+    if (key !== "" + (r.rn || 0) && (!L.auto || L.auto.key !== key)) {
+      if (L.auto) clearTimeout(L.auto.timer);
+      const rn = r.rn || 0, one = mv[0], pass = r.noMove;
+      L.auto = { key, timer: setTimeout(() => { if (cur && (cur.rn || 0) === rn) (pass ? ludoPass(rn) : ludoMove(one)); }, pass ? 1100 : 650) };
+    }
+  }
+  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
+  if (r.status === "won") return r.winner === me ? "You win! +10 coins" : "You lose. Rematch?";
+  if (L.rolling) return "Rolling...";
+  if (!mine) return r.dice == null ? nm + "'s turn" : nm + " rolled " + r.dice;
+  if (r.dice == null) return "Your turn: roll the dice";
+  if (r.noMove) return r.msg || "No move possible";
+  return mv.length > 1 ? "Tap a glowing flower to move" : "Moving...";
+}
+
+async function ludoRoll() {
+  const r = cur, me = myMarkL();
+  if (!r || r.game !== "ludo" || r.status !== "playing" || r.turn !== me || r.dice != null || L.rolling || ludoAnimating()) return;
+  const v = Ludo.rollDie(), sixes = v === 6 ? (r.sixes || 0) + 1 : 0, forfeit = sixes === 3;
+  const noMove = forfeit || Ludo.legalMoves(r.tk, me, v).length === 0;
+  try {
+    await updateDoc(doc(db, "rooms", roomCode), { dice: v, noMove, rn: (r.rn || 0) + 1, sixes: forfeit ? 0 : sixes,
+      msg: forfeit ? "Three sixes in a row! Turn lost." : noMove ? "No move possible." : "" });
+  } catch (e) { $("status").textContent = "Roll failed. Check your internet."; }
+}
+async function ludoPass(rn) {
+  const ref = doc(db, "rooms", roomCode);
+  try {
+    await runTransaction(db, async (t) => {
+      const s = await t.get(ref); if (!s.exists()) return;
+      const r = s.data(); if ((r.rn || 0) !== rn || r.dice == null || r.status !== "playing") return;
+      t.update(ref, { turn: r.turn === "X" ? "O" : "X", dice: null, noMove: false, sixes: 0 });
+    });
+  } catch (e) {}
+}
+async function ludoMove(i) {
+  const me = myMarkL(), ref = doc(db, "rooms", roomCode), rn = cur ? (cur.rn || 0) : 0;
+  try {
+    await runTransaction(db, async (t) => {
+      const s = await t.get(ref); if (!s.exists()) return;
+      const r = s.data();
+      if (r.status !== "playing" || r.turn !== me || r.dice == null || r.noMove || (r.rn || 0) !== rn) return;
+      if (!Ludo.legalMoves(r.tk, me, r.dice).includes(i)) return;
+      const res = Ludo.applyMove(r.tk, me, i, r.dice), won = Ludo.hasWon(res.tk, me), other = me === "X" ? "O" : "X";
+      const msg = res.captured ? "Captured! Roll again." : res.home ? "A flower reached home! Roll again." : r.dice === 6 ? "Six! Roll again." : "";
+      t.update(ref, { tk: res.tk, dice: null, noMove: false, turn: res.extra ? me : other, sixes: r.dice === 6 ? (r.sixes || 0) : 0,
+        msg: won ? "All flowers are home!" : msg, status: won ? "won" : "playing", winner: won ? me : "", reason: won ? "all tokens home" : "" });
+    });
+  } catch (e) {}
+}
+$("ludoRoll").onclick = ludoRoll;
+lcv.onpointerdown = (e) => {
+  const mv = ludoMovable(); if (!mv.length) return;
+  const rc = lcv.getBoundingClientRect(), k = LDraw.UNITS / rc.width, x = (e.clientX - rc.left) * k - 1, y = (e.clientY - rc.top) * k - 1;
+  let best = -1, bd = 0.95;
+  for (const i of mv) { const pos = LDraw.tokenPos(i < TPP ? "X" : "O", i % TPP, L.shown[i]), d = Math.hypot(pos[0] - x, pos[1] - y); if (d < bd) { bd = d; best = i; } }
+  if (best >= 0) ludoMove(best);
+};
+window.addEventListener("resize", () => { L.bg = null; });

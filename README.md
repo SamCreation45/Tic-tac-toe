@@ -103,3 +103,12 @@ Note: these values are visible in the browser. Use a free/limited account, never
 - Physics runs on both phones with the same code, and the shooter's phone saves the final result (the other phone saves it after 5 seconds if needed).
 - New app icon: a "K" with carrom coins (files icon-96.png, icon-192.png, icon-512.png).
 - Updating from the chess version: upload app.js, index.html, style.css, carrom-engine.js, carrom-draw.js, icon-96.png, icon-192.png, icon-512.png.
+
+## 15. Game 4: Mini Indian Ludo (pastel flower theme)
+- Home > Mini Ludo > Create room. 2 players: the creator is Pink, the friend is Yellow. Each has 2 flower tokens (mini game).
+  To play with 4 tokens each, change `TOKENS_PER_PLAYER` to 4 in `ludo-engine.js`.
+- Rules (Indian Ludo): roll a 6 to bring a flower out of the yard. A 6 gives another roll. You need the exact number to reach home.
+  Landing on another player's flower sends it back to the yard (not on star squares, which are safe) and gives you another roll.
+  Bringing a flower home also gives another roll. Three sixes in a row loses your turn. First to bring both flowers home wins.
+- If only one move is possible it is played for you; if there is no move, the turn passes. Otherwise tap a glowing flower.
+- Updating from the carrom version: upload ALL files again (new: ludo-engine.js, ludo-draw.js, ludo-icon.png; changed: app.js, index.html, style.css).
