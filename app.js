@@ -1,8 +1,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInAnonymously, signOut, updateProfile,
   RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, increment,
-  collection, query, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, runTransaction,
+  collection, query, where, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, iceServers } from "./firebase-config.js";
 import * as Chess from "./chess-engine.js";
 import { pieceSvg } from "./chess-pieces.js";
@@ -18,7 +18,8 @@ const $ = (id) => document.getElementById(id);
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 let anim = null, cbg = null, cs = { sx: 400, aim: null, flip: false };
 let picked = null, cur = null, csel = null, promoMoves = null, gameChoice = "ttt", resignArmed = false;
-let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false;
+let user = null, roomCode = null, unsubRoom = null, unsubUser = null, confirmation = null, leaving = false, merging = false, waitTimer = null;
+const QUICK_LABEL = "Play now: match with anyone";
 
 function show(id) {
   for (const s of ["auth", "home", "lobby", "game"]) $(s).hidden = s !== id;
@@ -68,7 +69,7 @@ onAuthStateChanged(auth, async (u) => {
   unsubUser = onSnapshot(doc(db, "users", u.uid), (s) => {
     if (s.exists()) { $("coins").hidden = false; $("coins").textContent = s.data().coins + " coins"; }
   });
-  show("home"); loadLeaderboard();
+  show("home"); loadLeaderboard(); cleanupStale();
 });
 
 async function loadLeaderboard() {
@@ -90,23 +91,96 @@ async function loadLeaderboard() {
 const newCode = () => Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(Math.random() * 24)]).join("");
 const nameOf = () => displayName(user);
 
+// Starting state of a game (used for new rooms, rematches and when the second player leaves)
+function freshFor(g) {
+  if (g === "chess") return { fen: Chess.START, last: [], reason: "", turn: "X", status: "playing", winner: "", paid: false };
+  if (g === "carrom") return { coins: Carrom.initialCoins(), queen: "board", shot: null, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false };
+  if (g === "ludo") return { tk: Ludo.newTokens(), dice: null, noMove: false, sixes: 0, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false };
+  return { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false };
+}
+async function createRoom(isPublic) {
+  for (let tries = 0; tries < 6; tries++) {
+    const code = newCode(), ref = doc(db, "rooms", code);
+    if ((await getDoc(ref)).exists()) continue;
+    const now = Date.now();
+    await setDoc(ref, { ...freshFor(gameChoice), x: user.uid, xName: nameOf(), o: null, oName: "", status: "waiting",
+      game: gameChoice, public: isPublic, hb: now, created: now, gid: 0, rn: 0, sn: 0 });
+    return enter(code);
+  }
+  throw new Error("Try again");
+}
 $("create").onclick = async () => {
   $("lobbyMsg").textContent = "";
-  try {
-    for (let tries = 0; tries < 6; tries++) {
-      const code = newCode(), ref = doc(db, "rooms", code);
-      if ((await getDoc(ref)).exists()) continue;
-      await setDoc(ref, { board: "---------", turn: "X", x: user.uid, xName: nameOf(), o: null, oName: "",
-        status: "waiting", winner: "", line: [], paid: false, created: Date.now(),
-        game: gameChoice,
-        ...(gameChoice === "chess" ? { fen: Chess.START, last: [], reason: "" }
-          : gameChoice === "carrom" ? { coins: Carrom.initialCoins(), queen: "board", shot: null, sn: 0, msg: "", reason: "" }
-          : gameChoice === "ludo" ? { tk: Ludo.newTokens(), dice: null, noMove: false, sixes: 0, rn: 0, msg: "", reason: "" } : {}) });
-      return enter(code);
-    }
-    $("lobbyMsg").textContent = "Could not create a room. Try again.";
-  } catch (e) { $("lobbyMsg").textContent = "Could not create a room: " + e.message; }
+  try { await createRoom(false); } catch (e) { $("lobbyMsg").textContent = "Could not create a room: " + e.message; }
 };
+
+// ---------- Quick Play (automatic matchmaking) ----------
+// Looks for a public room of this game that is waiting (its owner's heartbeat is fresh). With myCode set, it merges
+// my own waiting room into a room with a smaller code (so two searching players always end up together).
+async function matchOnce(g, myCode) {
+  const snap = await getDocs(query(collection(db, "rooms"), where("public", "==", true), where("game", "==", g), where("status", "==", "waiting"), limit(10)));
+  const now = Date.now();
+  const cands = snap.docs.filter((d) => { const r = d.data(); return r.x !== user.uid && !r.o && now - (r.hb || 0) < 45000 && (!myCode || d.id < myCode); })
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const d of cands) {
+    try {
+      if (myCode) merging = true;
+      await runTransaction(db, async (t) => {
+        const o = await t.get(d.ref);
+        if (myCode) { const m = await t.get(doc(db, "rooms", myCode)); if (!m.exists() || m.data().o || m.data().status !== "waiting") throw new Error("busy"); }
+        if (!o.exists()) throw new Error("gone");
+        const r = o.data();
+        if (r.status !== "waiting" || r.o || !r.public) throw new Error("taken");
+        if (myCode) t.delete(doc(db, "rooms", myCode));
+        t.update(d.ref, { o: user.uid, oName: nameOf(), status: "playing" });
+      });
+      return d.id;
+    } catch (e) { merging = false; if (e.message === "busy") return null; }
+  }
+  merging = false;
+  return null;
+}
+$("quick").onclick = async () => {
+  $("lobbyMsg").textContent = ""; $("quick").disabled = true; $("quick").textContent = "Searching...";
+  try {
+    const found = await matchOnce(gameChoice, null);
+    if (found) enter(found); else await createRoom(true);
+  } catch (e) { $("lobbyMsg").textContent = "Quick Play failed: " + e.message; }
+  $("quick").disabled = false; $("quick").textContent = QUICK_LABEL;
+};
+// While my room is waiting: keep a heartbeat (so others know I am here) and keep looking for a partner.
+function ensureWaitLoop(r, me) {
+  const waiting = r.status === "waiting" && me === "X";
+  if (!waiting) { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } return; }
+  if (!waitTimer) waitTimer = setInterval(waitTick, 4000);
+}
+async function waitTick() {
+  const r = cur;
+  if (!r || r.status !== "waiting" || !roomCode || r.x !== user.uid) { clearInterval(waitTimer); waitTimer = null; return; }
+  try { await updateDoc(doc(db, "rooms", roomCode), { hb: Date.now() }); } catch (e) {}
+  if (r.public) {
+    try {
+      const target = await matchOnce(r.game || "ttt", roomCode);
+      if (target && cur && cur.status === "waiting") { cleanupRoom(); merging = false; enter(target); }
+    } catch (e) { merging = false; }
+  }
+}
+// Removes abandoned rooms (at most once every 10 minutes per phone). The server also does this once a day.
+async function cleanupStale() {
+  try {
+    const last = +(localStorage.getItem("kk-clean") || 0);
+    if (Date.now() - last < 600000) return;
+    localStorage.setItem("kk-clean", String(Date.now()));
+  } catch (e) {}
+  try {
+    const now = Date.now(), refs = [];
+    const w = await getDocs(query(collection(db, "rooms"), where("status", "==", "waiting"), limit(25)));
+    w.forEach((d) => { const r = d.data(); if (now - (r.hb || r.created || 0) > 120000) refs.push(d.ref); });
+    const old = await getDocs(query(collection(db, "rooms"), where("created", "<", now - 86400000), limit(25)));
+    old.forEach((d) => refs.push(d.ref));
+    await Promise.all(refs.map((ref) => deleteDoc(ref).catch(() => {})));
+  } catch (e) {}
+}
 
 $("join").onclick = async () => {
   const code = $("code").value.trim().toUpperCase();
@@ -127,15 +201,18 @@ $("join").onclick = async () => {
 
 function enter(code) {
   roomCode = code; leaving = false; $("lobbyMsg").textContent = "";
+  $("report").disabled = false; $("report").textContent = "Report player";
   show("game"); $("roomCode").textContent = "Room code: " + code;
   unsubRoom = onSnapshot(doc(db, "rooms", code), (s) => {
     if (s.exists()) return render(s.data());
+    if (merging) return;
     if (!leaving) $("lobbyMsg").textContent = "The room was closed.";
     exitToLobby();
   });
 }
 function cleanupRoom() {
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+  if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
   stopVoice(); voice.lastStatus = null; roomCode = null; picked = null; cur = null; csel = null; promoMoves = null; stopAnim(); stopLudo();
   document.body.classList.remove("chess", "carrom", "ludo");
 }
@@ -149,8 +226,7 @@ $("leave").onclick = async () => {
     if (s.exists()) {
       const r = s.data();
       if (r.x === user.uid) await deleteDoc(ref);
-      else if (r.o === user.uid) await updateDoc(ref, { o: null, oName: "", status: "waiting", board: "---------",
-        turn: "X", winner: "", line: [], paid: false });
+      else if (r.o === user.uid) await updateDoc(ref, { ...freshFor(r.game || "ttt"), o: null, oName: "", status: "waiting", hb: Date.now(), gid: (r.gid || 0) + 1 });
     }
   } catch (e) { /* leave anyway */ }
   exitToLobby();
@@ -176,9 +252,12 @@ function render(r) {
   $("youBadge").textContent = "You (" + (chess || carrom ? (me === "X" ? "White" : "Black") : ludo ? (me === "X" ? "Pink" : "Yellow") : me) + ")";
   $("friendBadge").textContent = (me === "X" ? r.oName : r.xName) || "Waiting...";
   $("status").textContent = chess ? renderChess(r, me) : carrom ? renderCarrom(r, me) : ludo ? renderLudo(r, me) : renderTtt(r, me);
-  $("share").hidden = r.status !== "waiting";
+  $("share").hidden = r.status !== "waiting" || !!r.public;
+  $("report").hidden = !(r.public && r.status !== "waiting");
+  if (!voice.on) setVoiceMsg(r.public ? "You are playing with a stranger. Voice is optional. Be careful and never share personal details." : "Talk with your friend while you play.");
   $("again").hidden = !(r.status === "won" || r.status === "draw");
-  if ((r.status === "won" || r.status === "draw") && !r.paid && me === "X") payout(r);
+  if (r.status === "won" || r.status === "draw") claimCoins(r);
+  ensureWaitLoop(r, me);
   // friend left while voice was on: restart so the next friend can connect
   if (me === "X" && voice.on && voice.lastStatus === "playing" && r.status === "waiting") restartVoice();
   voice.lastStatus = r.status;
@@ -202,9 +281,9 @@ function renderTtt(r, me) {
     b.append(c);
   }
   if (r.line.length) bolt(b, r.line);
-  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
-  if (r.status === "won") return r.winner === me ? "You win! +10 coins" : "You lost. Rematch?";
-  if (r.status === "draw") return "Draw. +3 coins";
+  if (r.status === "waiting") return waitText(r);
+  if (r.status === "won") return r.winner === me ? "You win!" : "You lost. Rematch?";
+  if (r.status === "draw") return "Draw.";
   if (r.turn !== me) return (r.turn === "X" ? r.xName : r.oName) + "'s turn";
   if (placing) return "Your turn: place a piece (" + (3 - myCount) + " left)";
   return picked === null ? "Your turn: tap one of your pieces" : "Now tap an empty box";
@@ -257,9 +336,9 @@ function renderChess(r, me) {
     }
   } else pr.hidden = true;
 
-  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
-  if (r.status === "won") return (r.winner === me ? "You win by " : "You lose by ") + (r.reason || "checkmate") + (r.winner === me ? "! +10 coins" : ". Rematch?");
-  if (r.status === "draw") return "Draw by " + (r.reason || "agreement") + ". +3 coins";
+  if (r.status === "waiting") return waitText(r);
+  if (r.status === "won") return (r.winner === me ? "You win by " : "You lose by ") + (r.reason || "checkmate") + (r.winner === me ? "!" : ". Rematch?");
+  if (r.status === "draw") return "Draw by " + (r.reason || "agreement") + ".";
   if (!myTurn) return (st.turn === "w" ? r.xName : r.oName) + "'s turn";
   return inChk ? "Your turn. Your king is in check!" : "Your turn";
 }
@@ -360,31 +439,35 @@ async function commit(to, from, me) {
   } catch (e) { $("status").textContent = "Move failed. Check your internet."; }
 }
 
-// The room creator's browser pays coins once per game (fun coins only; see README for the secure upgrade).
-async function payout(r) {
-  const ref = doc(db, "rooms", roomCode);
+const waitText = (r) => (r.public ? "Looking for a player..." : "Share code " + roomCode + " with your friend");
+
+// Coins are added by the server (api/claim.js) after it checks the finished game. Both players ask; it pays only once.
+const claimTries = {};
+async function claimCoins(r) {
+  const key = [roomCode, r.created, r.gid || 0].join("_");
+  if ((claimTries[key] || 0) >= 3 || claimTries[key + "busy"]) return;
+  claimTries[key] = (claimTries[key] || 0) + 1; claimTries[key + "busy"] = true;
+  let done = false;
   try {
-    const ok = await runTransaction(db, async (t) => {
-      const s = await t.get(ref); if (!s.exists() || s.data().paid) return false;
-      t.update(ref, { paid: true }); return true;
-    });
-    if (!ok) return;
-    const give = (uid, coins, win) => updateDoc(doc(db, "users", uid), { coins: increment(coins), wins: increment(win) });
-    if (r.status === "draw") { await give(r.x, 3, 0); await give(r.o, 3, 0); }
-    else await give(r.winner === "X" ? r.x : r.o, 10, 1);
-  } catch (e) { /* ignore; coins are for fun */ }
+    const token = await user.getIdToken();
+    const res = await fetch("/api/claim", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ room: roomCode }) });
+    done = res.ok;
+  } catch (e) { /* offline or server not set up yet */ }
+  if (done) claimTries[key] = 99;
+  setTimeout(() => { claimTries[key + "busy"] = false; if (!done && cur && (cur.status === "won" || cur.status === "draw")) claimCoins(cur); }, 6000);
 }
 
+$("report").onclick = async () => {
+  const r = cur; if (!r) return;
+  try {
+    await addDoc(collection(db, "reports"), { room: roomCode, game: r.game || "ttt", by: user.uid, against: (r.x === user.uid ? r.o : r.x) || "", at: Date.now() });
+    $("report").textContent = "Reported. Thank you."; $("report").disabled = true;
+  } catch (e) { $("report").textContent = "Could not send report"; }
+};
+
 $("again").onclick = async () => {
-  const g = cur && cur.game;
-  const fresh = g === "chess"
-    ? { fen: Chess.START, last: [], reason: "", turn: "X", status: "playing", winner: "", paid: false }
-    : g === "carrom"
-    ? { coins: Carrom.initialCoins(), queen: "board", shot: null, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false }
-    : g === "ludo"
-    ? { tk: Ludo.newTokens(), dice: null, noMove: false, sixes: 0, msg: "", reason: "", turn: "X", status: "playing", winner: "", paid: false }
-    : { board: "---------", turn: "X", status: "playing", winner: "", line: [], paid: false };
-  try { await updateDoc(doc(db, "rooms", roomCode), fresh); }
+  const g = (cur && cur.game) || "ttt";
+  try { await updateDoc(doc(db, "rooms", roomCode), { ...freshFor(g), gid: ((cur && cur.gid) || 0) + 1 }); }
   catch (e) { $("status").textContent = "Could not start a rematch."; }
 };
 
@@ -556,8 +639,8 @@ function renderCarrom(r, me) {
   const off = (t) => r.coins.filter((c) => c.t === t && !c.on).length;
   const qn = { board: "on the board", pendX: "White must cover it", pendO: "Black must cover it", X: "White's", O: "Black's" }[r.queen] || "";
   $("cinfo").textContent = "White " + off("w") + "/9  \u00b7  Black " + off("b") + "/9  \u00b7  Queen: " + qn + (r.msg ? "\n" + r.msg : "");
-  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
-  if (r.status === "won") return (r.winner === me ? "You win! +10 coins" : "You lose. Rematch?") + (r.reason === "resignation" ? " (resignation)" : "");
+  if (r.status === "waiting") return waitText(r);
+  if (r.status === "won") return (r.winner === me ? "You win!" : "You lose. Rematch?") + (r.reason === "resignation" ? " (resignation)" : "");
   if (r.shot) return "Shot in motion...";
   if (r.turn !== me) return (r.turn === "X" ? r.xName : r.oName) + "'s turn";
   return "Your turn: slide the striker, then drag back and release";
@@ -711,8 +794,8 @@ function ludoUI() {
       L.auto = { key, timer: setTimeout(() => { if (cur && (cur.rn || 0) === rn) (pass ? ludoPass(rn) : ludoMove(one)); }, pass ? 1100 : 650) };
     }
   }
-  if (r.status === "waiting") return "Share code " + roomCode + " with your friend";
-  if (r.status === "won") return r.winner === me ? "You win! +10 coins" : "You lose. Rematch?";
+  if (r.status === "waiting") return waitText(r);
+  if (r.status === "won") return r.winner === me ? "You win!" : "You lose. Rematch?";
   if (L.rolling) return "Rolling...";
   if (!mine) return r.dice == null ? nm + "'s turn" : nm + " rolled " + r.dice;
   if (r.dice == null) return "Your turn: roll the dice";

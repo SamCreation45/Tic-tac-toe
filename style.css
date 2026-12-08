@@ -146,3 +146,11 @@ body.ludo .badge.talk{border-color:#3fae6a;color:#2e8b57;box-shadow:0 0 12px #52
 .ldice.rolling{animation:lshake .18s infinite}
 @keyframes lshake{0%{transform:rotate(-6deg)}50%{transform:rotate(6deg) translateY(-3px)}100%{transform:rotate(-6deg)}}
 .lbar .go{margin:0;flex:1;height:64px;font-size:20px}
+
+/* ===== Quick Play, report, footer ===== */
+.small{font-size:13px;margin:6px 0 0}.h2s{margin-top:4px}
+button.wide{width:100%;margin-top:6px}
+.reportbtn{width:100%;margin-top:10px;font-size:14px;padding:6px 10px;opacity:.85}
+.foot{max-width:460px;margin:8px auto 24px;padding:0 16px;text-align:center;font-size:14px;color:var(--mute)}
+.foot a,.card a{color:var(--o)}
+body.ludo .foot a,body.ludo .card a{color:#c2477a}

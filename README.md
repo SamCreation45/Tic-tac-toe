@@ -112,3 +112,45 @@ Note: these values are visible in the browser. Use a free/limited account, never
   Bringing a flower home also gives another roll. Three sixes in a row loses your turn. First to bring both flowers home wins.
 - If only one move is possible it is played for you; if there is no move, the turn passes. Otherwise tap a glowing flower.
 - Updating from the carrom version: upload ALL files again (new: ludo-engine.js, ludo-draw.js, ludo-icon.png; changed: app.js, index.html, style.css).
+
+## 16. Public Quick Play, clean-up, policies and safe coins (version 2)
+New in this version: Quick Play matchmaking, automatic room clean-up, Privacy Policy and Terms pages, and coins that only the server can change.
+
+### A. Do these steps IN THIS ORDER
+1. **Service account key (one time).** Firebase > gear icon > Project settings > **Service accounts** > **Generate new private key**.
+   A `.json` file downloads. NEVER upload this file to GitHub. Open it as text and copy everything.
+2. **Vercel secrets.** Vercel > your project > **Settings** > **Environment Variables** > add
+   - Name `FIREBASE_SERVICE_ACCOUNT`, value = the whole JSON text you copied (Production + Preview). Save.
+   - (Optional, for the daily clean-up) Name `CRON_SECRET`, value = any long random text. Save.
+3. **Upload ALL files to GitHub** (this version adds `package.json`, the `api` folder, `privacy.html`, `terms.html`).
+   On a phone you can only pick files, so create the folder like this: GitHub > Add file > **Create new file** > type `api/claim.js` as the name
+   (the slash makes the folder) > paste the file text > Commit. Do the same for `api/_core.js` and `api/cleanup.js`.
+4. Wait for Vercel to redeploy (about 1-2 minutes; the first time it also installs `firebase-admin`).
+5. **Then** publish the new `firestore.rules` in Firebase > Firestore > Rules > Publish.
+   (Publish the rules last: once they are live, browsers can no longer change coins, and only `/api/claim` can.)
+6. Fill in the yellow `[...]` parts in `privacy.html` and `terms.html` (your name, email, city) and have them checked by a lawyer.
+
+### B. How it works
+- **Quick Play:** "Play now" joins a waiting public room, or makes one and waits. Waiting rooms send a heartbeat every 4 seconds, so ghost rooms are skipped.
+  Two players who search at the same time are merged into the room with the smaller code. Private rooms (code + WhatsApp) work as before.
+- **Safety with strangers:** public rooms show a stranger warning under voice, voice is always optional, and the **Report player** button saves a report
+  (read them in Firebase > Firestore > `reports`).
+- **Clean-up:** waiting rooms with no heartbeat for 2 minutes and any room older than 24 hours are deleted by any player's phone (rules allow it) and,
+  if you set `CRON_SECRET`, by a daily Vercel job.
+- **Coins:** after a game ends, both phones call `/api/claim`. The server checks you are a player, that the saved result is a real finished game
+  (a real win line / checkmate / all coins out / all flowers home, or resignation), that the room is at least 40 seconds old, and pays once per game.
+  Limits: one award per player per 30 seconds, 40 awards per day. Win = 10 coins, draw = 3 coins.
+
+### C. Honest limits
+- The server cannot replay every move, so two people with two accounts can still trade fake wins, but only up to the daily limit and only for fun coins.
+- Free Firestore limit is 20,000 writes and 50,000 reads per day. Heartbeats, moves and Quick Play searches use them. Watch Firebase > Firestore > Usage.
+- Test rooms and `claims` records are kept by Firestore; the daily clean-up only deletes rooms.
+
+### D. If something goes wrong after this update
+| Problem | Fix |
+|---|---|
+| Site shows 404 after the update | Vercel > Settings > Build and Deployment: leave Build Command and Output Directory EMPTY (Framework: Other), then redeploy |
+| Coins do not increase | Vercel > Logs: look for `/api/claim`. Check `FIREBASE_SERVICE_ACCOUNT` is saved and you redeployed after saving it |
+| "Missing or insufficient permissions" everywhere | Re-paste the whole `firestore.rules` and Publish |
+| Quick Play never finds anyone | Both players must pick the SAME game and both be searching; waiting rooms show "Looking for a player..." |
+| Deployment fails on `crons` | Remove the `crons` block from `vercel.json` (clean-up still happens from players' phones) |

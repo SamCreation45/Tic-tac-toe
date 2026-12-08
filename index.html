@@ -26,6 +26,7 @@
     <div id="otpBox" hidden><label for="otp">OTP</label><input id="otp" inputmode="numeric" maxlength="6"><button id="verify" type="button">Verify</button></div>
     <div id="recaptcha"></div>
     <p class="mute" id="authMsg"></p>
+    <p class="mute small">By continuing you agree to the <a href="terms.html">Terms</a> and the <a href="privacy.html">Privacy Policy</a>. Coins are for fun only.</p>
   </section>
 
   <section id="home" hidden>
@@ -58,13 +59,17 @@
   <section id="lobby" hidden>
     <button id="backHome" type="button" class="back">&larr; All games</button>
     <div class="card">
-      <h2 id="gameTitle">Play with a friend</h2>
+      <h2 id="gameTitle">Play</h2>
       <p class="mute" id="gameInfo"></p>
-      <button class="go" id="create" type="button">Create room</button>
+      <button class="go" id="quick" type="button">Play now: match with anyone</button>
+      <p class="mute small">Quick Play finds another player who is waiting right now.</p>
+      <hr>
+      <h2 class="h2s">Play with a friend</h2>
+      <button class="wide" id="create" type="button">Create private room</button>
       <label for="code">Or enter your friend's code</label>
       <input id="code" maxlength="4" autocapitalize="characters">
       <button id="join" type="button">Join room</button>
-      <p class="mute" id="lobbyMsg"></p>
+      <p class="mute" id="lobbyMsg" aria-live="polite"></p>
     </div>
   </section>
 
@@ -92,10 +97,12 @@
       <div class="acts"><button id="voiceBtn" type="button" class="go">Join voice</button><button id="muteBtn" type="button" hidden>Mute</button></div>
       <p class="mute" id="voiceMsg">Talk with your friend while you play.</p>
       <audio id="remoteAudio" autoplay playsinline></audio>
+      <button id="report" type="button" class="reportbtn" hidden>Report player</button>
     </div>
     <div class="acts"><button id="again" type="button" hidden>Rematch</button><button id="resign" type="button" hidden>Resign</button><button id="leave" type="button">Leave room</button></div>
   </section>
 </main>
+<footer class="foot"><a href="privacy.html">Privacy Policy</a> &middot; <a href="terms.html">Terms of Use</a></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

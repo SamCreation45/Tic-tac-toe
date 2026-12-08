@@ -2,17 +2,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Players: readable by signed-in users (leaderboard). Coins and wins can NOT be changed from the browser;
+    // only the server (api/claim.js, using the Admin SDK) writes them.
     match /users/{uid} {
       allow read: if request.auth != null;
       allow create: if request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['name','coins','wins'])
                     && request.resource.data.coins == 0 && request.resource.data.wins == 0;
-      // Fun-coins MVP: small increases only (max +10 coins, +1 win per write), never decreases.
-      allow update: if request.auth != null
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins','wins'])
-                    && request.resource.data.coins >= resource.data.coins
-                    && request.resource.data.coins - resource.data.coins <= 10
-                    && request.resource.data.wins >= resource.data.wins
-                    && request.resource.data.wins - resource.data.wins <= 1;
+      allow update, delete: if false;
     }
 
     match /rooms/{code} {
@@ -24,16 +21,23 @@ service cloud.firestore {
       allow update: if request.auth != null
                     && request.resource.data.x == resource.data.x
                     && (
-                         // a player plays, or the creator updates the room
+                         // a player plays, or the creator updates the room (moves, heartbeat, rematch)
                          ((request.auth.uid == resource.data.x || request.auth.uid == resource.data.o)
                            && request.resource.data.o == resource.data.o)
-                         // a friend takes the empty seat
+                         // a friend or Quick Play opponent takes the empty seat
                       || (resource.data.o == null && request.resource.data.o == request.auth.uid
                            && request.auth.uid != resource.data.x)
-                         // the friend leaves
+                         // the second player leaves
                       || (request.auth.uid == resource.data.o && request.resource.data.o == null)
                        );
-      allow delete: if request.auth.uid == resource.data.x;
+      // The creator can delete. Anyone signed in can clean up abandoned rooms:
+      // waiting rooms with no heartbeat for 2 minutes, and any room older than 24 hours.
+      allow delete: if request.auth != null && (
+                         request.auth.uid == resource.data.x
+                      || (resource.data.status == 'waiting'
+                           && request.time.toMillis() - resource.data.get('hb', 0) > 120000)
+                      || request.time.toMillis() - resource.data.get('created', 0) > 86400000
+                       );
     }
 
     // Voice chat connection details: only the two players in the room.
@@ -42,5 +46,15 @@ service cloud.firestore {
            get(/databases/$(database)/documents/rooms/$(code)).data.x == request.auth.uid
         || get(/databases/$(database)/documents/rooms/$(code)).data.o == request.auth.uid);
     }
+
+    // Player reports: anyone signed in can send one; nobody can read them in the app (read them in the Firebase console).
+    match /reports/{id} {
+      allow create: if request.auth != null
+                    && request.resource.data.by == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['room','game','by','against','at']);
+      allow read, update, delete: if false;
+    }
+
+    // claims/ is written only by the server. No browser access.
   }
 }

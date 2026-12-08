@@ -1,0 +1,11 @@
+{
+  "name": "kali-kootam-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kali Kootam: free multiplayer games (Tic-Tac-Toe, Chess, Carrom, Ludo)",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  },
+  "engines": { "node": ">=20" }
+}
